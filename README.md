@@ -180,7 +180,22 @@ Exposed series (one label set per disk: `device`, `serial`, `model`, `type`,
 | `nuther_smart_wear_leveling_value` | Normalized wear value (omitted when unavailable) |
 | `nuther_smart_written_bytes_total` | Total bytes written (omitted when unavailable) |
 | `nuther_smart_snapshot_timestamp_seconds` | Timestamp of the snapshot pass |
-| `nuther_smart_scan_success` | `1` normally, `0` when that disk's scan errored (only series for such a disk) |
+| `nuther_smart_scan_success` | `1` normally, `0` when that disk's scan errored (only series besides `drive_present` for such a disk) |
+| `nuther_smart_drive_present` | `1` for every disk detected by the scan, `0` for a disk in the snapshot store that the scan no longer detects (labels from its last snapshot) |
+
+A disk that disappears keeps reporting `nuther_smart_drive_present 0` on every
+scan until it is retired from the store. An unreadable disk is matched to the
+archived disk last seen at its device path and is not reported missing. To
+retire a disk on purpose:
+
+```bash
+sudo ./nuther forget-drive --store /var/lib/nuther/smart-snapshots <serial>
+```
+
+`forget-drive` takes the serial (or the device key from `index.json`) and the
+same `--store` as `watch-smart`. It removes the disk from the store's device
+list only; its archived snapshots are kept, and if the disk comes back it is
+registered again as a new disk.
 
 No `host` label is added; Alloy's `external_labels` supplies it.
 

@@ -113,6 +113,36 @@ func (s *Store) saveSnapshot(now time.Time, reason string, drive smart.DriveInfo
 	return record, snapshot, nil
 }
 
+// ForgetDevice removes a drive, named by its serial or its index key, from the
+// index's device list so it is no longer reported missing. Its snapshots stay
+// archived and listed: the device list is only the set of drives expected to
+// be present, and a drive that comes back is registered again as new.
+func (s *Store) ForgetDevice(serialOrKey string) (DeviceRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if strings.TrimSpace(serialOrKey) == "" {
+		return DeviceRecord{}, errors.New("serial must not be empty")
+	}
+	index, err := s.loadIndexLocked()
+	if err != nil {
+		return DeviceRecord{}, err
+	}
+	key := serialOrKey
+	if _, ok := index.Devices[key]; !ok {
+		key = StableDeviceKey(smart.DriveInfo{Serial: serialOrKey})
+	}
+	device, ok := index.Devices[key]
+	if !ok {
+		return DeviceRecord{}, fmt.Errorf("no archived drive with serial or key %q", serialOrKey)
+	}
+	delete(index.Devices, key)
+	if err := writeJSONAtomic(filepath.Join(s.dir, "index.json"), index); err != nil {
+		return DeviceRecord{}, err
+	}
+	return device, nil
+}
+
 func (s *Store) ReadSnapshot(id string) (Snapshot, error) {
 	if id == "" || strings.Contains(id, "/") || strings.Contains(id, "\\") {
 		return Snapshot{}, fmt.Errorf("invalid snapshot id")

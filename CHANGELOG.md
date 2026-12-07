@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `watch-smart --textfile` writes `nuther_smart_drive_present`: `1` for every
+  disk detected by the scan, `0` for a disk in the snapshot store that is no
+  longer detected, so a vanished disk is visible instead of silently dropping
+  out of the file.
+- `nuther forget-drive [--store dir] <serial>` retires a disk from the snapshot
+  store's device list so it stops being reported missing; its snapshots are
+  kept.
+
 ### Fixed
 
 - `watch-smart` rejects an explicitly empty `--store` instead of silently using the default snapshot store; use `--store .` for the current directory.

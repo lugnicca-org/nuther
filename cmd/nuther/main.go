@@ -70,6 +70,17 @@ func main() {
 		return
 	}
 
+	if len(os.Args) > 1 && os.Args[1] == "forget-drive" {
+		if err := runForgetDrive(os.Args[2:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return
+			}
+			fmt.Fprintf(os.Stderr, "forget-drive: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	if len(os.Args) > 1 && (os.Args[1] == "watch-smart" || os.Args[1] == "watch") {
 		if err := runSmartWatcher(os.Args[1], os.Args[2:]); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
@@ -200,21 +211,8 @@ func runSmartWatcher(name string, args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	storeGiven := false
-	flags.Visit(func(f *flag.Flag) {
-		if f.Name == "store" {
-			storeGiven = true
-		}
-	})
-	if storeGiven && *storePath == "" {
-		return fmt.Errorf("--store must not be empty")
-	}
-	if !storeGiven {
-		resolved, err := defaultSmartSnapshotStore()
-		if err != nil {
-			return fmt.Errorf("--store not given and the default snapshot store could not be resolved: %w", err)
-		}
-		*storePath = resolved
+	if err := resolveStorePath(flags, storePath); err != nil {
+		return err
 	}
 	if *interval <= 0 {
 		return fmt.Errorf("--interval must be greater than 0")
@@ -306,6 +304,28 @@ func runSmartWatcher(name string, args []string) error {
 		}
 		return err
 	}
+}
+
+// resolveStorePath applies the --store contract after parsing: an explicitly
+// empty value is rejected, and an absent flag resolves to the default store.
+func resolveStorePath(flags *flag.FlagSet, storePath *string) error {
+	storeGiven := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "store" {
+			storeGiven = true
+		}
+	})
+	if storeGiven && *storePath == "" {
+		return fmt.Errorf("--store must not be empty")
+	}
+	if !storeGiven {
+		resolved, err := defaultSmartSnapshotStore()
+		if err != nil {
+			return fmt.Errorf("--store not given and the default snapshot store could not be resolved: %w", err)
+		}
+		*storePath = resolved
+	}
+	return nil
 }
 
 func defaultSmartSnapshotStore() (string, error) {

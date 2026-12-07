@@ -17,9 +17,10 @@ func TestRender(t *testing.T) {
 	now := time.Unix(1700000000, 0).UTC()
 
 	tests := []struct {
-		name   string
-		drives []smart.DriveInfo
-		want   string
+		name    string
+		drives  []smart.DriveInfo
+		missing []smart.DriveInfo
+		want    string
 	}{
 		{
 			name:   "no drives",
@@ -27,15 +28,16 @@ func TestRender(t *testing.T) {
 			want:   headerOnly(),
 		},
 		{
-			name:   "nvme ata and scan error",
-			drives: []smart.DriveInfo{nvmeDrive(), ataDrive(), scanErrorDrive()},
-			want:   fullOutput(),
+			name:    "nvme ata scan error and missing drive",
+			drives:  []smart.DriveInfo{nvmeDrive(), ataDrive(), scanErrorDrive()},
+			missing: []smart.DriveInfo{missingDrive()},
+			want:    fullOutput(),
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Render(tt.drives, now)
+			got := Render(tt.drives, tt.missing, now)
 			if got != tt.want {
 				t.Fatalf("Render() mismatch\n--- got ---\n%s\n--- want ---\n%s", got, tt.want)
 			}
@@ -44,7 +46,7 @@ func TestRender(t *testing.T) {
 }
 
 func TestRenderOmitsUnavailableSeries(t *testing.T) {
-	out := Render([]smart.DriveInfo{ataDrive()}, time.Unix(1700000000, 0).UTC())
+	out := Render([]smart.DriveInfo{ataDrive()}, nil, time.Unix(1700000000, 0).UTC())
 	for _, omitted := range []string{
 		"nuther_smart_wear_leveling_value{",
 		"nuther_smart_written_bytes_total{",
@@ -151,7 +153,7 @@ func TestWriteFileFilesystemErrors(t *testing.T) {
 	now := time.Unix(1700000000, 0).UTC()
 
 	t.Run("missing directory", func(t *testing.T) {
-		err := WriteFile(filepath.Join(t.TempDir(), "missing"), drives, now)
+		err := WriteFile(filepath.Join(t.TempDir(), "missing"), drives, nil, now)
 		if err == nil {
 			t.Fatal("WriteFile() error = nil, want create failure")
 		}
@@ -162,7 +164,7 @@ func TestWriteFileFilesystemErrors(t *testing.T) {
 		if err := os.Mkdir(filepath.Join(dir, FileName), 0o755); err != nil {
 			t.Fatalf("Mkdir() error = %v", err)
 		}
-		err := WriteFile(dir, drives, now)
+		err := WriteFile(dir, drives, nil, now)
 		if err == nil {
 			t.Fatal("WriteFile() error = nil, want rename failure")
 		}
@@ -172,7 +174,7 @@ func TestWriteFileFilesystemErrors(t *testing.T) {
 func TestRenderOmitsHealthPercentForUnknown(t *testing.T) {
 	drive := ataDrive()
 	drive.HealthStatus = smart.HealthUnknown
-	out := Render([]smart.DriveInfo{drive}, time.Unix(1700000000, 0).UTC())
+	out := Render([]smart.DriveInfo{drive}, nil, time.Unix(1700000000, 0).UTC())
 	if strings.Contains(out, "nuther_smart_health_percent{") {
 		t.Fatalf("unknown drive still rendered health_percent:\n%s", out)
 	}
@@ -195,7 +197,7 @@ func TestRenderAttributeOnlyDriveStaysUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseSmartctlDriveJSON() error = %v", err)
 	}
-	out := Render([]smart.DriveInfo{drive}, time.Unix(1700000000, 0).UTC())
+	out := Render([]smart.DriveInfo{drive}, nil, time.Unix(1700000000, 0).UTC())
 	if !strings.Contains(out, `nuther_smart_health_status{`) || !strings.Contains(out, `status="UNKNOWN"`) {
 		t.Fatalf("attribute-only drive did not export UNKNOWN health:\n%s", out)
 	}
@@ -235,7 +237,7 @@ func TestRenderHealthStatusPrecedence(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseSmartctlDriveJSON() error = %v", err)
 			}
-			out := Render([]smart.DriveInfo{drive}, time.Unix(1700000000, 0).UTC())
+			out := Render([]smart.DriveInfo{drive}, nil, time.Unix(1700000000, 0).UTC())
 			if !strings.Contains(out, `status="`+tc.wantStatus+`"`) {
 				t.Fatalf("health status = %q, want %q:\n%s", drive.HealthStatus, tc.wantStatus, out)
 			}
@@ -398,7 +400,7 @@ func TestRenderOmitsUnmeasuredMeasurements(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseSmartctlDriveJSON() error = %v", err)
 			}
-			out := Render([]smart.DriveInfo{drive}, time.Unix(1700000000, 0).UTC())
+			out := Render([]smart.DriveInfo{drive}, nil, time.Unix(1700000000, 0).UTC())
 			for _, want := range tt.present {
 				if !strings.Contains(out, want) {
 					t.Errorf("output missing %q:\n%s", want, out)
@@ -432,7 +434,7 @@ func TestRenderKeepsMeasuredZero(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseSmartctlDriveJSON() error = %v", err)
 	}
-	out := Render([]smart.DriveInfo{drive}, time.Unix(1700000000, 0).UTC())
+	out := Render([]smart.DriveInfo{drive}, nil, time.Unix(1700000000, 0).UTC())
 	labels := `device="/dev/probe",serial="ZERO",model="ZERO DRIVE",type="HDD",interface="SATA HDD (7200 RPM)"`
 	for _, want := range []string{
 		"nuther_smart_reallocated_sectors{" + labels + "} 0",
@@ -459,7 +461,7 @@ func TestRenderKeepsMeasuredZeroStatistic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseSmartctlDriveJSON() error = %v", err)
 	}
-	out := Render([]smart.DriveInfo{drive}, time.Unix(1700000000, 0).UTC())
+	out := Render([]smart.DriveInfo{drive}, nil, time.Unix(1700000000, 0).UTC())
 	want := `nuther_smart_written_bytes_total{device="/dev/probe",serial="ZEROSTAT",model="ZERO STAT",type="HDD",interface="SATA HDD (7200 RPM)"} 0`
 	if !strings.Contains(out, want) {
 		t.Errorf("output missing measured zero %q:\n%s", want, out)
@@ -549,6 +551,7 @@ func headerOnly() string {
 		{"nuther_smart_written_bytes_total", "Total bytes written; omitted when unavailable."},
 		{"nuther_smart_snapshot_timestamp_seconds", "Unix timestamp of the snapshot pass that produced these metrics."},
 		{"nuther_smart_scan_success", "1 when the drive scan succeeded, 0 when this drive's scan errored."},
+		{"nuther_smart_drive_present", "1 when the drive was detected by this scan, 0 when a drive seen by an earlier scan is no longer detected (retire it with nuther forget-drive)."},
 	} {
 		typ := "gauge"
 		if h[0] == "nuther_smart_written_bytes_total" {
@@ -561,12 +564,14 @@ func headerOnly() string {
 }
 
 // fullOutput is the Render output for nvmeDrive, ataDrive and scanErrorDrive
-// (sorted by device: nvme0n1, sda, sdb). The scan-error drive only emits
-// scan_success 0; all its other series are absent.
+// (sorted by device: nvme0n1, sda, sdb), plus missingDrive. The scan-error
+// drive only emits scan_success 0 and drive_present 1; the missing drive only
+// emits drive_present 0.
 func fullOutput() string {
 	nvme := `device="/dev/nvme0n1",serial="NVME456",model="Samsung 980",type="NVMe SSD",interface="NVMe"`
 	ata := `device="/dev/sda",serial="ATA123",model="WDC WD10",type="HDD",interface="SATA HDD (7200 RPM)"`
 	bad := `device="/dev/sdb",serial="ERR789",model="Broken",type="SATA SSD",interface="SATA SSD"`
+	gone := `device="/dev/sdc",serial="GONE42",model="Retired",type="HDD",interface="SATA HDD (5400 RPM)"`
 
 	return `# HELP nuther_smart_health_status Drive health status; 1 for the current status label, other status labels are absent rather than 0.
 # TYPE nuther_smart_health_status gauge
@@ -614,5 +619,22 @@ nuther_smart_snapshot_timestamp_seconds{` + ata + `} 1700000000
 nuther_smart_scan_success{` + nvme + `} 1
 nuther_smart_scan_success{` + ata + `} 1
 nuther_smart_scan_success{` + bad + `} 0
+# HELP nuther_smart_drive_present 1 when the drive was detected by this scan, 0 when a drive seen by an earlier scan is no longer detected (retire it with nuther forget-drive).
+# TYPE nuther_smart_drive_present gauge
+nuther_smart_drive_present{` + nvme + `} 1
+nuther_smart_drive_present{` + ata + `} 1
+nuther_smart_drive_present{` + bad + `} 1
+nuther_smart_drive_present{` + gone + `} 0
 `
+}
+
+func missingDrive() smart.DriveInfo {
+	return smart.DriveInfo{
+		Device:       "/dev/sdc",
+		Model:        "Retired",
+		Serial:       "GONE42",
+		Interface:    "SATA HDD (5400 RPM)",
+		RotationRate: 5400,
+		HealthStatus: smart.HealthGood,
+	}
 }
