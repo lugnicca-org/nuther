@@ -63,6 +63,53 @@ func TestStoreAvoidsSnapshotIDCollision(t *testing.T) {
 	}
 }
 
+func TestStoreForgetDeviceKeepsSnapshots(t *testing.T) {
+	store := NewStore(t.TempDir())
+	now := time.Date(2026, 6, 28, 10, 0, 0, 0, time.UTC)
+	record, err := store.SaveSnapshot(now, ReasonManual, testDrive("/dev/sda", "SN123"))
+	if err != nil {
+		t.Fatalf("SaveSnapshot() error = %v", err)
+	}
+
+	forgotten, err := store.ForgetDevice("SN123")
+	if err != nil {
+		t.Fatalf("ForgetDevice() error = %v", err)
+	}
+	if forgotten.Key != record.Device.Key {
+		t.Fatalf("forgotten key = %q, want %q", forgotten.Key, record.Device.Key)
+	}
+	index, err := store.LoadIndex()
+	if err != nil {
+		t.Fatalf("LoadIndex() error = %v", err)
+	}
+	if _, ok := index.Devices[record.Device.Key]; ok {
+		t.Fatal("forgotten drive still in the device index")
+	}
+	if len(index.Snapshots) != 1 {
+		t.Fatalf("index snapshots = %d, want the history kept", len(index.Snapshots))
+	}
+	if _, err := store.ReadSnapshot(record.ID); err != nil {
+		t.Fatalf("ReadSnapshot() error = %v, want the snapshot kept", err)
+	}
+}
+
+func TestStoreForgetDeviceUnknownSerial(t *testing.T) {
+	store := NewStore(t.TempDir())
+	if _, err := store.SaveSnapshot(time.Now(), ReasonManual, testDrive("/dev/sda", "SN123")); err != nil {
+		t.Fatalf("SaveSnapshot() error = %v", err)
+	}
+	if _, err := store.ForgetDevice("SN999"); err == nil {
+		t.Fatal("ForgetDevice() error = nil, want an unknown-drive error")
+	}
+	index, err := store.LoadIndex()
+	if err != nil {
+		t.Fatalf("LoadIndex() error = %v", err)
+	}
+	if len(index.Devices) != 1 {
+		t.Fatalf("index devices = %d, want 1 untouched", len(index.Devices))
+	}
+}
+
 func testDrive(device, serial string) smart.DriveInfo {
 	return smart.DriveInfo{
 		Device:        device,

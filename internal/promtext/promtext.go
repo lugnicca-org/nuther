@@ -27,12 +27,14 @@ type family struct {
 
 // Render returns the Prometheus text exposition for the given drives.
 //
-// It is pure and deterministic: no I/O, no global state, and no clock read
+// missing lists drives known from earlier scans but not detected in this one,
+// each described by its last archived record; they only get
+// nuther_smart_drive_present 0. It is pure and deterministic: no I/O, no global state, and no clock read
 // (now is supplied by the caller). Drives are sorted by device name. Every
 // series family is emitted with its # HELP and # TYPE lines; the
 // wear_leveling_value and written_bytes_total samples are omitted when the
 // model reports them as unavailable (-1).
-func Render(drives []smart.DriveInfo, now time.Time) string {
+func Render(drives, missing []smart.DriveInfo, now time.Time) string {
 	sorted := make([]smart.DriveInfo, len(drives))
 	copy(sorted, drives)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Device < sorted[j].Device })
@@ -204,6 +206,22 @@ func Render(drives []smart.DriveInfo, now time.Time) string {
 			}
 			fmt.Fprintf(&b, "%s{%s} %d\n", f.name, labels, value)
 		}
+	}
+
+	// Every drive detected this scan is present, readable or not. A drive
+	// that vanished would otherwise just disappear from the file, which no
+	// alert can tell apart from a disk that was never there.
+	const present = "nuther_smart_drive_present"
+	fmt.Fprintf(&b, "# HELP %s 1 when the drive was detected by this scan, 0 when a drive seen by an earlier scan is no longer detected (retire it with nuther forget-drive).\n", present)
+	fmt.Fprintf(&b, "# TYPE %s gauge\n", present)
+	for _, d := range sorted {
+		fmt.Fprintf(&b, "%s{%s} 1\n", present, baseLabels(d))
+	}
+	gone := make([]smart.DriveInfo, len(missing))
+	copy(gone, missing)
+	sort.Slice(gone, func(i, j int) bool { return gone[i].Device < gone[j].Device })
+	for _, d := range gone {
+		fmt.Fprintf(&b, "%s{%s} 0\n", present, baseLabels(d))
 	}
 	return b.String()
 }

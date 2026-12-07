@@ -289,11 +289,59 @@ func (w *Watcher) publish(drives []smart.DriveInfo) (bool, error) {
 		slog.Error("smart textfile export skipped", "error", err)
 		return false, err
 	}
-	if err := promtext.WriteFile(w.textfileDir, drives, w.now()); err != nil {
+	// An unreadable store only costs the missing-drive series: the drives
+	// scanned now are still published. The archive path of the same scan
+	// already reports a corrupt index, so it is only logged here.
+	missing, err := w.missingDrives(drives)
+	if err != nil {
+		slog.Error("smart missing-drive lookup failed", "error", err)
+	}
+	if err := promtext.WriteFile(w.textfileDir, drives, missing, w.now()); err != nil {
 		slog.Error("smart textfile export failed", "error", err)
 		return false, err
 	}
 	return true, nil
+}
+
+// missingDrives returns the drives the store has archived but this scan did
+// not detect, described by their last snapshot. An unreadable drive carries no
+// identity, only its device path, so it accounts for the archived drive last
+// seen at that path instead of reporting it missing.
+func (w *Watcher) missingDrives(drives []smart.DriveInfo) ([]smart.DriveInfo, error) {
+	index, err := w.store.LoadIndex()
+	if err != nil {
+		return nil, err
+	}
+	detected := map[string]bool{}
+	unreadable := map[string]bool{}
+	for _, drive := range drives {
+		if drive.ScanError != nil {
+			unreadable[drive.Device] = true
+			continue
+		}
+		detected[StableDeviceKey(drive)] = true
+	}
+
+	var missing []smart.DriveInfo
+	var errs []error
+	for key, device := range index.Devices {
+		if detected[key] || unreadable[device.Summary.Device] {
+			continue
+		}
+		snapshot, err := w.store.ReadSnapshot(device.LastSnapshot)
+		if err != nil {
+			// Still report the drive missing, labelled from the index alone.
+			errs = append(errs, fmt.Errorf("drive %s: last snapshot: %w", key, err))
+			snapshot.SMART = smart.DriveInfo{
+				Device:    device.Summary.Device,
+				Serial:    device.Summary.Serial,
+				Model:     device.Summary.Model,
+				Interface: device.Summary.Interface,
+			}
+		}
+		missing = append(missing, snapshot.SMART)
+	}
+	return missing, errors.Join(errs...)
 }
 
 func hasSuccessfulDrive(drives []smart.DriveInfo) bool {

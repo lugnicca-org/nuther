@@ -222,6 +222,42 @@ func TestWatcherSnapshotOncePublishesTextfile(t *testing.T) {
 	}
 }
 
+func TestWatcherSnapshotOnceReportsArchivedDriveMissing(t *testing.T) {
+	dir := t.TempDir()
+	store := NewStore(t.TempDir())
+	scan := []smart.DriveInfo{testDrive("/dev/sda", "SN-A"), testDrive("/dev/sdb", "SN-B"), testDrive("/dev/sdc", "SN-C")}
+	watcher := NewWatcher(WatcherConfig{
+		Store:       store,
+		Hub:         NewEventHub(""),
+		Scanner:     func() ([]smart.DriveInfo, error) { return scan, nil },
+		Now:         func() time.Time { return time.Date(2026, 6, 28, 10, 0, 0, 0, time.UTC) },
+		TextfileDir: dir,
+	})
+	if _, err := watcher.SnapshotOnce(t.Context(), ReasonManual); err != nil {
+		t.Fatalf("first SnapshotOnce() error = %v", err)
+	}
+
+	// SN-B is still there but unreadable; SN-C is gone.
+	scan = []smart.DriveInfo{testDrive("/dev/sda", "SN-A"), failedDrive("/dev/sdb")}
+	if _, err := watcher.SnapshotOnce(t.Context(), ReasonManual); err != nil {
+		t.Fatalf("second SnapshotOnce() error = %v", err)
+	}
+
+	out := readTextfile(t, dir)
+	for _, want := range []string{
+		`nuther_smart_drive_present{device="/dev/sda",serial="SN-A",model="Test Drive",type="Unknown",interface="SATA SSD"} 1`,
+		`nuther_smart_drive_present{device="/dev/sdb",serial="",model="",type="Unknown",interface=""} 1`,
+		`nuther_smart_drive_present{device="/dev/sdc",serial="SN-C",model="Test Drive",type="Unknown",interface="SATA SSD"} 0`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("textfile missing %q:\n%s", want, out)
+		}
+	}
+	if got := strings.Count(out, "nuther_smart_drive_present{"); got != 3 {
+		t.Fatalf("textfile has %d drive_present samples, want 3 (the unreadable drive is not also missing):\n%s", got, out)
+	}
+}
+
 func TestWatcherSnapshotOnceExportFailureStillSavesSnapshot(t *testing.T) {
 	store := NewStore(t.TempDir())
 	watcher := NewWatcher(WatcherConfig{
@@ -277,8 +313,8 @@ func TestWatcherSnapshotOnceMixedRecords(t *testing.T) {
 	if !strings.Contains(out, `nuther_smart_scan_success{device="/dev/sdb"`) || !strings.Contains(out, `device="/dev/sdb"`) {
 		t.Fatalf("textfile missing failed scan_success:\n%s", out)
 	}
-	if got := strings.Count(out, `device="/dev/sdb"`); got != 1 {
-		t.Fatalf("failed drive emitted %d series, want only scan_success:\n%s", got, out)
+	if got := strings.Count(out, `device="/dev/sdb"`); got != 2 {
+		t.Fatalf("failed drive emitted %d series, want only scan_success and drive_present:\n%s", got, out)
 	}
 }
 

@@ -8,12 +8,12 @@ import (
 	"nuther/internal/smart"
 )
 
-// WriteFile renders drives with now and atomically replaces dir/FileName.
+// WriteFile renders drives and missing drives with now and atomically replaces dir/FileName.
 // The content is written to a temp file in dir, chmod 0644, then renamed over
 // the target. On any error the existing file is left untouched.
-func WriteFile(dir string, drives []smart.DriveInfo, now time.Time) error {
+func WriteFile(dir string, drives, missing []smart.DriveInfo, now time.Time) error {
 	return writeAtomic(filepath.Join(dir, FileName), func() ([]byte, error) {
-		return []byte(Render(drives, now)), nil
+		return []byte(Render(drives, missing, now)), nil
 	})
 }
 
