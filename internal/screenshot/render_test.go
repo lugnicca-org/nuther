@@ -5,14 +5,16 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"nuther/internal/config"
 )
 
-func TestRenderTextImagePNGAndJPG(t *testing.T) {
+func TestRenderOverviewImagePNGAndJPG(t *testing.T) {
 	dir := t.TempDir()
 	for _, ext := range []string{".png", ".jpg"} {
 		path := filepath.Join(dir, "overview"+ext)
-		if err := RenderTextImage("\x1b[31mOverview\x1b[0m\nSamsung SSD", path); err != nil {
-			t.Fatalf("RenderTextImage(%s): %v", ext, err)
+		if err := RenderOverviewImage("\x1b[31mOverview\x1b[0m\nSamsung SSD", path, config.DefaultConfig()); err != nil {
+			t.Fatalf("RenderOverviewImage(%s): %v", ext, err)
 		}
 		f, err := os.Open(path)
 		if err != nil {

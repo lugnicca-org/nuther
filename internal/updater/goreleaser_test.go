@@ -95,10 +95,25 @@ func goreleaserAssetNames(t *testing.T, version string) []string {
 	return names
 }
 
+// supportedAssetNames lists the archive names assetNameFor produces for every
+// platform the updater supports.
+func supportedAssetNames(version string) []string {
+	oses := []string{"darwin", "linux", "windows"}
+	arches := []string{"amd64", "arm64"}
+	var names []string
+	for _, goos := range oses {
+		for _, goarch := range arches {
+			names = append(names, assetNameFor(version, goos, goarch))
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 func TestSupportedAssetNamesMatchGoreleaser(t *testing.T) {
 	want := goreleaserAssetNames(t, "v1.2.3")
-	got := SupportedAssetNames("v1.2.3")
+	got := supportedAssetNames("v1.2.3")
 	if !slices.Equal(got, want) {
-		t.Fatalf("updater asset names drifted from .goreleaser.yaml; update assetNameFor and SupportedAssetNames together with the release config\nupdater:    %v\ngoreleaser: %v", got, want)
+		t.Fatalf("updater asset names drifted from .goreleaser.yaml; update assetNameFor and supportedAssetNames together with the release config\nupdater:    %v\ngoreleaser: %v", got, want)
 	}
 }

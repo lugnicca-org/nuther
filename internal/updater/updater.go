@@ -13,7 +13,6 @@ import (
 	"io"
 	"net/http"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -321,17 +320,4 @@ func parseVersion(v string) ([3]int, bool) {
 		out[i] = n
 	}
 	return out, true
-}
-
-func SupportedAssetNames(version string) []string {
-	oses := []string{"darwin", "linux", "windows"}
-	arches := []string{"amd64", "arm64"}
-	var names []string
-	for _, goos := range oses {
-		for _, goarch := range arches {
-			names = append(names, assetNameFor(version, goos, goarch))
-		}
-	}
-	sort.Strings(names)
-	return names
 }
