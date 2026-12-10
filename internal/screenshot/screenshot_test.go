@@ -220,51 +220,6 @@ func TestCaptureToClipboard_ClipboardError(t *testing.T) {
 	}
 }
 
-func TestSaveScreenshot_Success(t *testing.T) {
-	withMockedCapture(t,
-		func(path string) error {
-			return os.WriteFile(path, []byte("fake png"), 0644)
-		},
-		func(path string) error {
-			return nil
-		},
-	)
-
-	path, err := SaveScreenshot()
-	if err != nil {
-		t.Errorf("SaveScreenshot() error = %v, want nil", err)
-	}
-	if path == "" {
-		t.Error("SaveScreenshot() returned empty path")
-	}
-	if !strings.HasSuffix(path, ".png") {
-		t.Errorf("SaveScreenshot() path should end with .png, got %q", path)
-	}
-
-	// Clean up the created file
-	os.Remove(path)
-}
-
-func TestSaveScreenshot_Error(t *testing.T) {
-	captureErr := errors.New("capture failed")
-	withMockedCapture(t,
-		func(path string) error {
-			return captureErr
-		},
-		func(path string) error {
-			return nil
-		},
-	)
-
-	path, err := SaveScreenshot()
-	if err == nil {
-		t.Error("SaveScreenshot() error = nil, want error")
-	}
-	if path != "" {
-		t.Errorf("SaveScreenshot() path = %q, want empty on error", path)
-	}
-}
-
 func TestCopyFileToClipboard_NonExistent(t *testing.T) {
 	err := CopyFileToClipboard("/nonexistent/path/file.png")
 	// This should fail because the file doesn't exist

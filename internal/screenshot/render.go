@@ -33,10 +33,6 @@ type imagePalette struct {
 	bg, text, dim, border, accent, accent2, success color.Color
 }
 
-func RenderTextImage(text, outputPath string) error {
-	return RenderOverviewImage(text, outputPath, config.DefaultConfig())
-}
-
 func RenderOverviewImage(text, outputPath string, cfg *config.Config) error {
 	bodyFace, err := loadMonoFaceSize(15)
 	if err != nil {
